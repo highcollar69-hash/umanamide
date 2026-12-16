@@ -519,6 +519,95 @@ const SecretAchievementStamp = ({
   );
 };
 
+function GeminiPromptExporter({
+  raceName = "",
+  courseInfo = "",
+  biasSummary = "",
+  candidatesSummary = "",
+  budgetNote = "",
+  isPop = false,
+}) {
+  const [copied, setCopied] = React.useState(false);
+
+  const buildPromptText = () => {
+    return [
+      "最新の出走情報・馬場状態・レース条件に相違がないか検索で確認したうえで、以下の定量バイアス判定も踏まえて最終的な見解・印・買い目案を提案してください。",
+      "",
+      "【レース・条件】",
+      raceName || "未入力",
+      courseInfo || "開催・馬場条件：未入力",
+      "",
+      "【アプリ側のバイアス・数値判定】",
+      biasSummary || "バイアス判定データ：未入力",
+      "",
+      "【候補馬・メモ】",
+      candidatesSummary || "候補馬情報：未入力",
+      "",
+      "【予算・買い目方針】",
+      budgetNote || "特記事項なし（自己責任の範囲で提案）",
+      "",
+      "【出力してほしい項目】",
+      "1. 展開と馬場・バイアスを踏まえたポイント",
+      "2. 推奨印（◎・○・▲・△・☆）と理由",
+      "3. 資金配分を意識した買い目案（リスク・期待値のバランス）",
+    ].join("\n");
+  };
+
+  const handleCopy = async () => {
+    const text = buildPromptText();
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    }
+  };
+
+  return (
+    <div
+      className={
+        isPop
+          ? "mt-4 rounded-2xl border-2 border-rose-300 bg-white p-4 shadow-sm"
+          : "mt-4 rounded-xl border border-rose-200 bg-white p-4 shadow-sm"
+      }
+    >
+      <div className="mb-1 text-sm font-black text-rose-900">
+        Gemini予想と連携（ワンタッププロンプト）
+      </div>
+      <p className="mb-3 text-xs text-slate-600">
+        現在の入力・判定内容をまとめたプロンプトをコピーし、Geminiを開いて貼り付けてください。
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="rounded-xl bg-rose-700 px-4 py-2 text-xs font-bold text-white hover:bg-rose-800 active:scale-95 transition"
+        >
+          {copied ? "コピーしました！" : "Gemini用プロンプトをコピー"}
+        </button>
+        <a
+          href="https://gemini.google.com/app"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="rounded-xl border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-800 hover:bg-slate-100 transition"
+        >
+          Geminiを開く
+        </a>
+      </div>
+    </div>
+  );
+}
+
 // ============================================================================
 // メインアプリケーション
 // ============================================================================
@@ -7060,6 +7149,7 @@ export default function App() {
             </section>
           </div>
         )}
+        <GeminiPromptExporter />
       </main>
     </div>
   );
