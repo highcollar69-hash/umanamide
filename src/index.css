@@ -109,3 +109,13 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+/* ヘッダー・ボタン内のアイコン巨大化防止 */
+header svg,
+header img,
+button svg,
+button img {
+  max-width: 48px !important;
+  max-height: 48px !important;
+  width: auto;
+  height: auto;
+}
