@@ -48,8 +48,20 @@ import {
 } from 'lucide-react';
 
 // ============================================================================
-// 安全なストレージヘルパー（サンドボックス環境等でのエラー防止）
+// 安全なストレージヘルパー＆当日日付ヘルパー
 // ============================================================================
+
+function getTodayLocalString() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getCurrentMonthLocalString() {
+  return getTodayLocalString().slice(0, 7);
+}
 
 function safeStorageGet(key) {
   try {
@@ -270,7 +282,7 @@ const GRADED_RACES_MASTER = {
 };
 
 function getVenuesForDate(dateStr) {
-  if (!dateStr) return ['阪神', '中山', '中京'];
+  if (!dateStr) return ['中山', '阪神', '中京'];
   if (dateStr === '2026-12-13') return ['阪神', '中山', '中京', '水沢', '高知'];
   if (dateStr === '2026-12-20') return ['京都', '中山', '中京', '佐賀'];
   if (dateStr === '2026-12-27' || dateStr === '2026-12-28') return ['中山', '阪神', '大井'];
@@ -357,7 +369,7 @@ function parseHorseNumberList(str, maxHorse = 18) {
   return unique;
 }
 
-function parseSingleRowUrlResult(urlStr, rNo = 1, track = '阪神') {
+function parseSingleRowUrlResult(urlStr, rNo = 1, track = '中山') {
   const clean = String(urlStr || '').trim();
   const inlineMatch = clean.match(/(\d{1,2})\s*[-‐ー,、/]\s*(\d{1,2})\s*[-‐ー,、/]\s*(\d{1,2})/);
   if (inlineMatch) {
@@ -473,8 +485,8 @@ function analyzeTrackBias(raceResults, targetRaceNo, fieldSize = 16) {
 }
 
 function formatStampDateYYYYMMDD(dateStr) {
-  if (!dateStr) return '20261213';
-  return String(dateStr).replace(/[^0-9]/g, '').slice(0, 8) || '20261213';
+  if (!dateStr) return formatStampDateYYYYMMDD(getTodayLocalString());
+  return String(dateStr).replace(/[^0-9]/g, '').slice(0, 8) || formatStampDateYYYYMMDD(getTodayLocalString());
 }
 
 function isGradedTrophyEligible(org, grade, raceName) {
@@ -485,7 +497,7 @@ function isGradedTrophyEligible(org, grade, raceName) {
 }
 
 function getFiscalYearOfDate(dateStr) {
-  if (!dateStr || dateStr.length < 7) return '2026';
+  if (!dateStr || dateStr.length < 7) return getTodayLocalString().slice(0, 4);
   const year = parseInt(dateStr.slice(0, 4), 10);
   const month = parseInt(dateStr.slice(5, 7), 10);
   return String(month <= 3 ? year - 1 : year);
@@ -512,12 +524,13 @@ function formatQuarterDisplay(qKey) {
 
 const SecretAchievementStamp = ({
   tier = 5,
-  dateLabel = '20261213',
+  dateLabel = '',
   raceName = '',
   betAmount = 0,
   payoutAmount = 0,
   customImageUrl = ''
 }) => {
+  const resolvedDateLabel = dateLabel || formatStampDateYYYYMMDD(getTodayLocalString());
   const tierStyles = {
     5: {
       title: '5倍達成・好配当賞',
@@ -563,7 +576,7 @@ const SecretAchievementStamp = ({
         <div className="text-xs font-black truncate max-w-full mb-1">{raceName}</div>
       )}
       <div className="font-mono text-xs font-black tracking-wider opacity-85">
-        達成日: {dateLabel}
+        達成日: {resolvedDateLabel}
       </div>
       <div className="mt-1.5 w-full rounded-xl bg-black/5 px-2.5 py-1.5 font-mono text-[11px] font-bold">
         <div>投資：{Number(betAmount).toLocaleString()}円</div>
@@ -657,6 +670,9 @@ function GeminiPromptExporter({
 // ============================================================================
 
 export default function App() {
+  const todayStr = useMemo(() => getTodayLocalString(), []);
+  const currentMonthStr = useMemo(() => getCurrentMonthLocalString(), []);
+
   const [activeTab, setActiveTab] = useState('predict');
 
   // --------------------------------------------------------------------------
@@ -690,24 +706,6 @@ export default function App() {
   // マスターモード / 配布先モード識別（公開用：通常URL＝配布先固定 ／ 合言葉URL＝マスター起動）
   // --------------------------------------------------------------------------
   const STRONG_DEFAULT_PASSPHRASE = 'UmN9#kP2vL8xQ4wZ7mR5tY';
-
-  const generateStrongPassphrase = () => {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%_-';
-    const length = 20;
-    let result = '';
-    if (typeof window !== 'undefined' && window.crypto && window.crypto.getRandomValues) {
-      const array = new Uint32Array(length);
-      window.crypto.getRandomValues(array);
-      for (let i = 0; i < length; i++) {
-        result += chars[array[i] % chars.length];
-      }
-    } else {
-      for (let i = 0; i < length; i++) {
-        result += chars[Math.floor(Math.random() * chars.length)];
-      }
-    }
-    return result;
-  };
 
   const [masterPassphrase, setMasterPassphrase] = useState(() => {
     const saved = safeStorageGet('keiba_pro_master_passphrase_v2');
@@ -805,7 +803,7 @@ export default function App() {
     return INITIAL_DISTRIBUTED_NODES;
   });
 
-  const [selectedLearningQuarter, setSelectedLearningQuarter] = useState('2026-Q4');
+  const [selectedLearningQuarter, setSelectedLearningQuarter] = useState(() => getQuarterKeyOfDate(todayStr));
   const [learningStatusMsg, setLearningStatusMsg] = useState('');
   const [pendingMasterLearningCandidate, setPendingMasterLearningCandidate] = useState(null);
 
@@ -817,37 +815,41 @@ export default function App() {
   const [savedDailyPlans, setSavedDailyPlans] = useState([]);
 
   // --------------------------------------------------------------------------
-  // 予想対象レース設定
+  // 予想対象レース設定（初期値はアプリを開いた当日）
   // --------------------------------------------------------------------------
-  const [raceDate, setRaceDate] = useState('2026-12-13');
+  const [raceDate, setRaceDate] = useState(() => getTodayLocalString());
   const availableVenues = useMemo(() => getVenuesForDate(raceDate), [raceDate]);
-  const [raceTrack, setRaceTrack] = useState('阪神');
+  const [raceTrack, setRaceTrack] = useState(() => getVenuesForDate(getTodayLocalString())[0] || '中山');
   const [targetRaceNo, setTargetRaceNo] = useState(11);
 
-  const initialMeta = useMemo(
-    () => lookupRaceMetadata('2026-12-13', '阪神', 11),
-    []
-  );
+  const initialMeta = useMemo(() => {
+    const initDate = getTodayLocalString();
+    const initTrack = getVenuesForDate(initDate)[0] || '中山';
+    return lookupRaceMetadata(initDate, initTrack, 11);
+  }, []);
   const [raceOrg, setRaceOrg] = useState(initialMeta.org);
   const [raceName, setRaceName] = useState(initialMeta.name);
   const [raceGrade, setRaceGrade] = useState(initialMeta.grade);
   const [fieldSize, setFieldSize] = useState(initialMeta.fieldSize);
 
-  const [raceFactors, setRaceFactors] = useState(() =>
-    getDefaultRaceFactors('2026-12-13', '阪神', 11, initialMeta.fieldSize)
-  );
+  const [raceFactors, setRaceFactors] = useState(() => {
+    const initDate = getTodayLocalString();
+    const initTrack = getVenuesForDate(initDate)[0] || '中山';
+    return getDefaultRaceFactors(initDate, initTrack, 11, initialMeta.fieldSize);
+  });
 
   const handleDateChange = (newDate) => {
-    setRaceDate(newDate);
-    const venues = getVenuesForDate(newDate);
+    const safeDate = newDate || getTodayLocalString();
+    setRaceDate(safeDate);
+    const venues = getVenuesForDate(safeDate);
     const nextTrack = venues.includes(raceTrack) ? raceTrack : venues[0] || '中山';
     setRaceTrack(nextTrack);
-    const meta = lookupRaceMetadata(newDate, nextTrack, targetRaceNo);
+    const meta = lookupRaceMetadata(safeDate, nextTrack, targetRaceNo);
     setRaceOrg(meta.org);
     setRaceName(meta.name);
     setRaceGrade(meta.grade);
     setFieldSize(meta.fieldSize);
-    setRaceFactors(getDefaultRaceFactors(newDate, nextTrack, targetRaceNo, meta.fieldSize));
+    setRaceFactors(getDefaultRaceFactors(safeDate, nextTrack, targetRaceNo, meta.fieldSize));
   };
 
   const handleTrackChange = (newTrack) => {
@@ -1018,7 +1020,7 @@ export default function App() {
   });
 
   // --------------------------------------------------------------------------
-  // 収支計算
+  // 収支計算（初期日付はアプリを開いた当日）
   // --------------------------------------------------------------------------
   const [ledger, setLedger] = useState(() => {
     const saved = safeStorageGet('keiba_pro_ledger_v4');
@@ -1033,13 +1035,21 @@ export default function App() {
   });
 
   const [periodMode, setPeriodMode] = useState('calendarYear');
-  const [selectedYear, setSelectedYear] = useState('2026');
-  const [entryDate, setEntryDate] = useState('2026-12-13');
+  const [selectedYear, setSelectedYear] = useState(() => getTodayLocalString().slice(0, 4));
+  const [entryDate, setEntryDate] = useState(() => getTodayLocalString());
   const entryAvailableVenues = useMemo(() => getVenuesForDate(entryDate), [entryDate]);
-  const [entryTrack, setEntryTrack] = useState('阪神');
+  const [entryTrack, setEntryTrack] = useState(() => getVenuesForDate(getTodayLocalString())[0] || '中山');
   const [entryRaceNo, setEntryRaceNo] = useState(11);
-  const [entryRaceLabel, setEntryRaceLabel] = useState('阪神ジュベナイルフィリーズ');
-  const [entryGrade, setEntryGrade] = useState('GⅠ');
+  const [entryRaceLabel, setEntryRaceLabel] = useState(() => {
+    const initDate = getTodayLocalString();
+    const initTrack = getVenuesForDate(initDate)[0] || '中山';
+    return lookupRaceMetadata(initDate, initTrack, 11).name;
+  });
+  const [entryGrade, setEntryGrade] = useState(() => {
+    const initDate = getTodayLocalString();
+    const initTrack = getVenuesForDate(initDate)[0] || '中山';
+    return lookupRaceMetadata(initDate, initTrack, 11).grade;
+  });
   const [entryExpense, setEntryExpense] = useState(3000);
   const [entryWinningExpense, setEntryWinningExpense] = useState(0);
   const [entryIncome, setEntryIncome] = useState(0);
@@ -1084,10 +1094,10 @@ export default function App() {
   });
 
   // --------------------------------------------------------------------------
-  // レースカレンダー
+  // レースカレンダー（初期日付・初期月はアプリを開いた当日・当月）
   // --------------------------------------------------------------------------
-  const [calendarDate, setCalendarDate] = useState('2026-12-13');
-  const [calendarMonthFilter, setCalendarMonthFilter] = useState('2026-12');
+  const [calendarDate, setCalendarDate] = useState(() => getTodayLocalString());
+  const [calendarMonthFilter, setCalendarMonthFilter] = useState(() => getCurrentMonthLocalString());
 
   const calendarFilteredRaces = useMemo(() => {
     if (calendarDate) {
@@ -1130,7 +1140,7 @@ export default function App() {
   });
 
   const [historyModalTarget, setHistoryModalTarget] = useState(null);
-  const [manualHistoryYear, setManualHistoryYear] = useState('2026');
+  const [manualHistoryYear, setManualHistoryYear] = useState(() => getTodayLocalString().slice(0, 4));
   const [manualHistoryExpense, setManualHistoryExpense] = useState(3000);
   const [manualHistoryIncome, setManualHistoryIncome] = useState(0);
 
@@ -1828,11 +1838,12 @@ export default function App() {
   // 収支計算フォームハンドラ
   // --------------------------------------------------------------------------
   const handleEntryDateChange = (newDate) => {
-    setEntryDate(newDate);
-    const venues = getVenuesForDate(newDate);
+    const safeDate = newDate || getTodayLocalString();
+    setEntryDate(safeDate);
+    const venues = getVenuesForDate(safeDate);
     const nextTrack = venues.includes(entryTrack) ? entryTrack : venues[0] || '中山';
     setEntryTrack(nextTrack);
-    const meta = lookupRaceMetadata(newDate, nextTrack, entryRaceNo);
+    const meta = lookupRaceMetadata(safeDate, nextTrack, entryRaceNo);
     setEntryRaceLabel(meta.name);
     setEntryGrade(meta.grade);
   };
@@ -1982,7 +1993,7 @@ export default function App() {
   const handleEditLedgerEntry = (item) => {
     setEditingEntryId(item.id);
     setEntryDate(item.date);
-    setEntryTrack(item.track || '阪神');
+    setEntryTrack(item.track || '中山');
     setEntryRaceNo(item.raceNo || 11);
     setEntryRaceLabel(item.raceName);
     setEntryGrade(item.grade || 'GⅠ');
@@ -2221,7 +2232,7 @@ export default function App() {
     const genSuffix = winner.generation > 1 ? `・再配布${winner.generation}次経由` : '';
     const newModel = {
       version: `v${nextVersionNum.toFixed(1)}-${selectedLearningQuarter}`,
-      updatedAt: new Date().toISOString().slice(0, 10),
+      updatedAt: getTodayLocalString(),
       sourceNodeName: `${winner.nickname}${genSuffix}`,
       quarterLabel: selectedLearningQuarter,
       biasWeight: winner.params.biasWeight,
@@ -2394,7 +2405,7 @@ export default function App() {
       if (parsed.raceInfo) {
         setRaceDate(parsed.raceInfo.raceDate || raceDate);
         setRaceOrg(parsed.raceInfo.raceOrg || 'JRA');
-        setRaceTrack(parsed.raceInfo.raceTrack || '阪神');
+        setRaceTrack(parsed.raceInfo.raceTrack || '中山');
         setRaceName(parsed.raceInfo.raceName || '');
         setRaceGrade(parsed.raceInfo.raceGrade || 'GⅠ');
         setTargetRaceNo(parsed.raceInfo.targetRaceNo || 11);
@@ -2538,17 +2549,6 @@ export default function App() {
     }
   };
 
-  const getMasterSecretUrl = () => {
-    try {
-      const u = new URL(window.location.href);
-      u.searchParams.delete('mode');
-      u.searchParams.set('master', masterPassphrase || STRONG_DEFAULT_PASSPHRASE);
-      return u.toString();
-    } catch {
-      return `${window.location.href.split('?')[0]}?master=${encodeURIComponent(masterPassphrase || STRONG_DEFAULT_PASSPHRASE)}`;
-    }
-  };
-
   const handleCopyAppOnly = async () => {
     const publicUrl = getCleanPublicUrl();
     const shareText = `【うまなみで。】中央・地方重賞トラックバイアス分析＆買い目計算アプリ\nURL: ${publicUrl}\n※個人の予想・掛け金・収支は含まれません。各自の端末で独立して使えます。\n※20歳未満の方の馬券購入は法律で禁止されています。`;
@@ -2577,7 +2577,7 @@ export default function App() {
 
     const byYear = {};
     matching.forEach((item) => {
-      const yr = (item.date || '2026').slice(0, 4);
+      const yr = (item.date || todayStr).slice(0, 4);
       if (!byYear[yr]) {
         byYear[yr] = { year: yr, expense: 0, income: 0, entries: [] };
       }
@@ -2587,7 +2587,7 @@ export default function App() {
     });
 
     return Object.values(byYear).sort((a, b) => b.year.localeCompare(a.year));
-  }, [historyModalTarget, ledger]);
+  }, [historyModalTarget, ledger, todayStr]);
 
   const handleAddManualRaceHistory = (e) => {
     e.preventDefault();
@@ -5002,38 +5002,42 @@ export default function App() {
                     required
                     value={entryRaceLabel}
                     onChange={(e) => setEntryRaceLabel(e.target.value)}
+                    placeholder="例: 朝日杯FS"
                     className={
                       isPop
                         ? 'min-h-[46px] w-full rounded-2xl border-2 border-slate-200 bg-slate-50 px-3 py-2 text-base font-black text-slate-900'
-                        : 'min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-base font-bold text-white'
+                        : 'min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-base text-white'
                     }
                   />
                 </div>
 
-                <div className="sm:col-span-1">
+                <div className="sm:col-span-3">
                   <label className={isPop ? 'block text-xs font-black text-slate-600 mb-1' : 'block text-[11px] font-bold text-slate-400 mb-1'}>
-                    格
+                    格付け
                   </label>
                   <select
                     value={entryGrade}
                     onChange={(e) => setEntryGrade(e.target.value)}
                     className={
                       isPop
-                        ? 'min-h-[46px] w-full rounded-2xl border-2 border-slate-200 bg-slate-50 px-2 py-2 text-base font-black text-slate-900'
-                        : 'min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 px-2 py-2 text-base font-bold text-white'
+                        ? 'min-h-[46px] w-full rounded-2xl border-2 border-slate-200 bg-slate-50 px-3 py-2 text-base font-black text-slate-900'
+                        : 'min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-base font-bold text-white'
                     }
                   >
-                    {['GⅠ', 'GⅡ', 'GⅢ', 'JpnⅠ', 'JpnⅡ', 'JpnⅢ', 'L', 'OP', '3勝', '2勝', '1勝', '新馬', '未勝利'].map((g) => (
-                      <option key={g} value={g}>
-                        {g}
-                      </option>
-                    ))}
+                    <option value="GⅠ">GⅠ</option>
+                    <option value="GⅡ">GⅡ</option>
+                    <option value="GⅢ">GⅢ</option>
+                    <option value="JpnⅠ">JpnⅠ</option>
+                    <option value="JpnⅡ">JpnⅡ</option>
+                    <option value="JpnⅢ">JpnⅢ</option>
+                    <option value="OP">OP / 特別</option>
+                    <option value="平場">平場 / 未勝利</option>
                   </select>
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className={isPop ? 'block text-xs font-black text-rose-600 mb-1' : 'block text-[11px] font-bold text-rose-400 mb-1'}>
-                    総賭け金（支出・円）
+                  <label className={isPop ? 'block text-xs font-black text-rose-600 mb-1' : 'block text-[11px] font-bold text-rose-300 mb-1'}>
+                    総支出（賭け金円）
                   </label>
                   <input
                     type="number"
@@ -5041,36 +5045,36 @@ export default function App() {
                     step={100}
                     required
                     value={entryExpense}
-                    onChange={(e) => setEntryExpense(e.target.value)}
+                    onChange={(e) => setEntryExpense(Number(e.target.value))}
                     className={
                       isPop
-                        ? 'min-h-[46px] w-full rounded-2xl border-2 border-rose-300 bg-rose-50/50 px-3 py-2 text-right font-mono text-base font-black text-rose-700'
-                        : 'min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-right font-mono text-base font-bold text-rose-400'
+                        ? 'min-h-[46px] w-full rounded-2xl border-2 border-rose-300 bg-rose-50/40 px-3 py-2 text-right font-mono text-base font-black text-rose-700'
+                        : 'min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-right font-mono text-base font-bold text-rose-300'
                     }
                   />
                 </div>
 
                 <div className="sm:col-span-3">
-                  <label className={isPop ? 'block text-xs font-black text-amber-700 mb-1' : 'block text-[11px] font-bold text-amber-300 mb-1'}>
-                    うち的中買い目購入額（一時所得経費）
+                  <label className={isPop ? 'block text-xs font-black text-amber-800 mb-1' : 'block text-[11px] font-bold text-amber-300 mb-1'}>
+                    うち的中買い目購入額（経費円）
                   </label>
                   <input
                     type="number"
                     min={0}
                     step={100}
                     value={entryWinningExpense}
-                    onChange={(e) => setEntryWinningExpense(e.target.value)}
+                    onChange={(e) => setEntryWinningExpense(Number(e.target.value))}
                     className={
                       isPop
-                        ? 'min-h-[46px] w-full rounded-2xl border-2 border-amber-300 bg-amber-50/50 px-3 py-2 text-right font-mono text-base font-black text-amber-800'
-                        : 'min-h-[44px] w-full rounded-xl border border-amber-500/40 bg-slate-950 px-2.5 py-2 text-right font-mono text-base font-bold text-amber-300'
+                        ? 'min-h-[46px] w-full rounded-2xl border-2 border-amber-300 bg-amber-50/50 px-3 py-2 text-right font-mono text-base font-black text-amber-900'
+                        : 'min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-right font-mono text-base font-bold text-amber-300'
                     }
                   />
                 </div>
 
                 <div className="sm:col-span-3">
-                  <label className={isPop ? 'block text-xs font-black text-emerald-700 mb-1' : 'block text-[11px] font-bold text-emerald-400 mb-1'}>
-                    払戻収入額（円）
+                  <label className={isPop ? 'block text-xs font-black text-emerald-700 mb-1' : 'block text-[11px] font-bold text-emerald-300 mb-1'}>
+                    収入（払戻円）
                   </label>
                   <input
                     type="number"
@@ -5078,16 +5082,16 @@ export default function App() {
                     step={10}
                     required
                     value={entryIncome}
-                    onChange={(e) => setEntryIncome(e.target.value)}
+                    onChange={(e) => setEntryIncome(Number(e.target.value))}
                     className={
                       isPop
-                        ? 'min-h-[46px] w-full rounded-2xl border-2 border-emerald-300 bg-emerald-50/50 px-3 py-2 text-right font-mono text-base font-black text-emerald-700'
-                        : 'min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-right font-mono text-base font-bold text-emerald-400'
+                        ? 'min-h-[46px] w-full rounded-2xl border-2 border-emerald-400 bg-emerald-50/40 px-3 py-2 text-right font-mono text-base font-black text-emerald-700'
+                        : 'min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-right font-mono text-base font-bold text-emerald-300'
                     }
                   />
                 </div>
 
-                <div className="sm:col-span-3">
+                <div className="sm:col-span-4">
                   <label className={isPop ? 'block text-xs font-black text-slate-600 mb-1' : 'block text-[11px] font-bold text-slate-400 mb-1'}>
                     メモ（任意）
                   </label>
@@ -5095,26 +5099,16 @@ export default function App() {
                     type="text"
                     value={entryNote}
                     onChange={(e) => setEntryNote(e.target.value)}
-                    placeholder="3連複的中・再予想など"
+                    placeholder="例: 3連複的中 / 5倍達成"
                     className={
                       isPop
                         ? 'min-h-[46px] w-full rounded-2xl border-2 border-slate-200 bg-slate-50 px-3 py-2 text-base text-slate-900'
-                        : 'min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-base text-white'
+                        : 'min-h-[44px] w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-base text-white'
                     }
                   />
                 </div>
 
-                <div className="sm:col-span-3 flex items-end gap-2">
-                  <button
-                    type="submit"
-                    className={
-                      isPop
-                        ? 'min-h-[46px] flex-1 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-2 text-sm font-black text-white shadow-md hover:opacity-95 active:scale-95 transition'
-                        : 'min-h-[44px] flex-1 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400 transition'
-                    }
-                  >
-                    {editingEntryId ? '更新を保存' : '収支を登録'}
-                  </button>
+                <div className="sm:col-span-12 flex flex-wrap items-center justify-end gap-2 pt-1">
                   {editingEntryId && (
                     <button
                       type="button"
@@ -5126,73 +5120,77 @@ export default function App() {
                       }}
                       className={
                         isPop
-                          ? 'min-h-[46px] rounded-2xl bg-slate-200 px-3 py-2 text-xs font-black text-slate-700 hover:bg-slate-300'
-                          : 'min-h-[44px] rounded-xl bg-slate-800 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-slate-700'
+                          ? 'min-h-[44px] rounded-xl border-2 border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50'
+                          : 'min-h-[42px] rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-300'
                       }
                     >
-                      取消
+                      キャンセル
                     </button>
                   )}
+                  <button
+                    type="submit"
+                    className={
+                      isPop
+                        ? 'min-h-[48px] w-full sm:w-auto flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 px-6 py-2.5 text-sm font-black text-white shadow-md hover:from-emerald-400 hover:to-teal-400 active:scale-95 transition'
+                        : 'min-h-[44px] flex items-center gap-1.5 rounded-xl bg-emerald-500 px-6 py-2.5 text-xs sm:text-sm font-black text-slate-950 hover:bg-emerald-400 transition'
+                    }
+                  >
+                    <Check className="h-4 w-4" />
+                    {editingEntryId ? '変更を保存する' : '収支を登録する'}
+                  </button>
                 </div>
               </form>
             </section>
 
-            {/* 収支履歴一覧＆一括削除 */}
+            {/* 収支履歴一覧＆データ完全リセット */}
             <section
               className={
                 isPop
-                  ? 'rounded-3xl border-2 border-slate-200 bg-white p-4 sm:p-5 shadow-md'
+                  ? 'rounded-3xl border-2 border-rose-200 bg-white p-4 sm:p-5 shadow-md'
                   : 'rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5 shadow-lg'
               }
             >
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <h3 className={isPop ? 'text-base sm:text-lg font-black text-slate-900' : 'text-sm sm:text-base font-black text-white'}>
-                  収支履歴一覧（{ledger.length}件）
+                <h3 className={isPop ? 'text-base sm:text-lg font-black text-stone-900' : 'text-sm sm:text-base font-black text-white'}>
+                  収支履歴一覧（全 {ledger.length} 件）
                 </h3>
-
-                {ledger.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setResetLedgerConfirmOpen(true)}
-                    className={
-                      isPop
-                        ? 'min-h-[40px] flex items-center gap-1.5 rounded-xl border-2 border-rose-300 bg-rose-50 px-3.5 py-1.5 text-xs font-black text-rose-700 hover:bg-rose-100 active:scale-95 transition'
-                        : 'min-h-[38px] flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/30 px-3 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-900/40 transition'
-                    }
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    収支データを一括リセット
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setResetLedgerConfirmOpen(true)}
+                  className={
+                    isPop
+                      ? 'min-h-[40px] flex items-center gap-1.5 rounded-xl border-2 border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-black text-rose-700 hover:bg-rose-100 transition'
+                      : 'min-h-[38px] flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/30 px-3 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-900/40 transition'
+                  }
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  収支・履歴データを0リセット
+                </button>
               </div>
 
               {resetLedgerConfirmOpen && (
                 <div
                   className={
                     isPop
-                      ? 'mb-4 rounded-2xl border-2 border-rose-400 bg-rose-50 p-4 space-y-3'
-                      : 'mb-4 rounded-xl border border-rose-500/50 bg-rose-950/40 p-4 space-y-3'
+                      ? 'mb-4 rounded-2xl border-2 border-rose-400 bg-rose-50 p-4 space-y-2.5'
+                      : 'mb-4 rounded-xl border border-rose-500/50 bg-rose-950/40 p-4 space-y-2.5'
                   }
                 >
-                  <p className={isPop ? 'text-sm font-black text-rose-900' : 'text-sm font-black text-rose-200'}>
-                    本当にすべての収支履歴・購入記録・達成スタンプ・重賞制覇記録をリセットして0に戻しますか？
+                  <p className={isPop ? 'text-xs sm:text-sm font-black text-rose-900' : 'text-xs sm:text-sm font-black text-rose-200'}>
+                    本当にすべての収支履歴・スタンプ・購入ログ・重賞制覇記録を0にリセットしますか？
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={handleResetAllLedgerData}
-                      className="min-h-[40px] rounded-xl bg-rose-600 px-4 py-2 text-xs font-black text-white hover:bg-rose-700 transition"
+                      className="min-h-[40px] rounded-xl bg-rose-700 px-4 py-1.5 text-xs font-black text-white hover:bg-rose-800"
                     >
-                      はい、すべてリセットして0にする
+                      はい、すべて0にリセットする
                     </button>
                     <button
                       type="button"
                       onClick={() => setResetLedgerConfirmOpen(false)}
-                      className={
-                        isPop
-                          ? 'min-h-[40px] rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100'
-                          : 'min-h-[40px] rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700'
-                      }
+                      className="min-h-[40px] rounded-xl border border-stone-300 bg-white px-4 py-1.5 text-xs font-bold text-stone-700 hover:bg-stone-100"
                     >
                       キャンセル
                     </button>
@@ -5200,105 +5198,100 @@ export default function App() {
                 </div>
               )}
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs sm:text-sm">
-                  <thead
-                    className={
-                      isPop
-                        ? 'border-b-2 border-slate-200 bg-slate-50 text-slate-600 font-black'
-                        : 'border-b border-slate-800 text-slate-400'
-                    }
-                  >
-                    <tr>
-                      <th className="py-2.5 px-2">日付</th>
-                      <th className="py-2.5 px-2">レース</th>
-                      <th className="py-2.5 px-2 text-right">総賭け金</th>
-                      <th className="py-2.5 px-2 text-right">払戻収入</th>
-                      <th className="py-2.5 px-2 text-right">損益</th>
-                      <th className="py-2.5 px-2 text-center">操作</th>
-                    </tr>
-                  </thead>
-                  <tbody className={isPop ? 'divide-y divide-slate-100' : 'divide-y divide-slate-800/70'}>
-                    {ledger.map((item) => {
-                      const diff = (Number(item.income) || 0) - (Number(item.expense) || 0);
-                      return (
-                        <tr key={item.id} className={isPop ? 'hover:bg-slate-50' : 'hover:bg-slate-950/50'}>
-                          <td className={isPop ? 'py-2.5 px-2 font-mono text-xs font-bold text-slate-600' : 'py-2 px-2 font-mono text-xs text-slate-400'}>
-                            {item.date}
-                          </td>
-                          <td className="py-2.5 px-2">
-                            <span className={isPop ? 'font-black text-slate-900' : 'font-bold text-white'}>
-                              {item.track ? `${item.track}${item.raceNo || ''}R ` : ''}
-                              {item.raceName}
-                            </span>
-                            {item.grade && (
-                              <span
-                                className={
-                                  isPop
-                                    ? 'ml-1.5 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-black text-amber-800'
-                                    : 'ml-1.5 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-amber-300'
-                                }
-                              >
-                                {item.grade}
+              {ledger.length === 0 ? (
+                <div
+                  className={
+                    isPop
+                      ? 'rounded-2xl border-2 border-dashed border-stone-200 bg-stone-50 py-8 text-center text-sm font-bold text-stone-500'
+                      : 'rounded-xl border border-dashed border-slate-800 py-8 text-center text-xs text-slate-500'
+                  }
+                >
+                  収支データがまだありません。上のフォームから登録してください。
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs sm:text-sm">
+                    <thead
+                      className={
+                        isPop
+                          ? 'border-b-2 border-stone-200 bg-stone-50 text-stone-600 font-black'
+                          : 'border-b border-slate-800 text-slate-400'
+                      }
+                    >
+                      <tr>
+                        <th className="py-2 px-2">日付</th>
+                        <th className="py-2 px-2">開催・レース</th>
+                        <th className="py-2 px-2 text-right">支出</th>
+                        <th className="py-2 px-2 text-right">収入</th>
+                        <th className="py-2 px-2 text-right">損益</th>
+                        <th className="py-2 px-2 text-right">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody className={isPop ? 'divide-y divide-stone-100' : 'divide-y divide-slate-800/70'}>
+                      {ledger.map((item) => {
+                        const diff = (Number(item.income) || 0) - (Number(item.expense) || 0);
+                        return (
+                          <tr key={item.id} className={isPop ? 'hover:bg-rose-50/40' : 'hover:bg-slate-800/40'}>
+                            <td className="py-2.5 px-2 font-mono text-xs whitespace-nowrap">{item.date}</td>
+                            <td className="py-2.5 px-2">
+                              <span className="font-black">
+                                {item.track ? `${item.track}${item.raceNo ? `${item.raceNo}R ` : ''}` : ''}
+                                {item.raceName}
                               </span>
-                            )}
-                            {item.note && (
-                              <div className="text-[11px] text-slate-400">{item.note}</div>
-                            )}
-                          </td>
-                          <td className={isPop ? 'py-2.5 px-2 text-right font-mono font-bold text-rose-600' : 'py-2 px-2 text-right font-mono text-rose-400'}>
-                            -{Number(item.expense).toLocaleString()}円
-                          </td>
-                          <td className={isPop ? 'py-2.5 px-2 text-right font-mono font-bold text-emerald-600' : 'py-2 px-2 text-right font-mono text-emerald-400'}>
-                            +{Number(item.income).toLocaleString()}円
-                          </td>
-                          <td
-                            className={`py-2.5 px-2 text-right font-mono font-black ${
-                              diff >= 0
-                                ? isPop
-                                  ? 'text-emerald-600'
-                                  : 'text-emerald-400'
-                                : isPop
-                                ? 'text-rose-600'
-                                : 'text-rose-400'
-                            }`}
-                          >
-                            {diff >= 0 ? '+' : ''}
-                            {diff.toLocaleString()}円
-                          </td>
-                          <td className="py-2.5 px-2 text-center">
-                            <div className="inline-flex items-center gap-1">
+                              {item.grade && (
+                                <span
+                                  className={
+                                    isPop
+                                      ? 'ml-1.5 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-black text-rose-800'
+                                      : 'ml-1.5 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-amber-300'
+                                  }
+                                >
+                                  {item.grade}
+                                </span>
+                              )}
+                              {item.note && (
+                                <div className="text-[11px] text-slate-400">{item.note}</div>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-2 text-right font-mono font-bold text-rose-600">
+                              {(Number(item.expense) || 0).toLocaleString()}円
+                            </td>
+                            <td className="py-2.5 px-2 text-right font-mono font-bold text-emerald-600">
+                              {(Number(item.income) || 0).toLocaleString()}円
+                            </td>
+                            <td
+                              className={`py-2.5 px-2 text-right font-mono font-black ${
+                                diff >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                              }`}
+                            >
+                              {diff >= 0 ? '+' : ''}
+                              {diff.toLocaleString()}円
+                            </td>
+                            <td className="py-2.5 px-2 text-right whitespace-nowrap">
                               <button
                                 type="button"
                                 onClick={() => handleEditLedgerEntry(item)}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
                                 title="編集"
-                                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-amber-600"
                               >
                                 <Edit3 className="h-4 w-4" />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleDeleteLedgerEntry(item.id)}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600"
                                 title="削除"
-                                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-rose-600"
                               >
                                 <Trash2 className="h-4 w-4" />
                               </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {ledger.length === 0 && (
-                      <tr>
-                        <td colSpan={6} className="py-8 text-center text-xs sm:text-sm text-slate-400">
-                          まだ収支データがありません。上のフォームまたは「結果・バイアス予想」タブから記録できます。
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </section>
           </div>
         )}
@@ -5311,106 +5304,127 @@ export default function App() {
             <section
               className={
                 isPop
-                  ? 'rounded-3xl border-2 border-amber-300 bg-gradient-to-r from-amber-50 via-white to-rose-50 p-4 sm:p-5 shadow-md'
-                  : 'rounded-2xl border border-amber-500/30 bg-gradient-to-r from-slate-900 via-amber-950/20 to-slate-900 p-4 sm:p-5 shadow-lg'
+                  ? 'rounded-3xl border-2 border-amber-300 bg-gradient-to-br from-amber-50/70 via-white to-orange-50/70 p-4 sm:p-5 shadow-md'
+                  : 'rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5 shadow-lg'
               }
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <h2 className={isPop ? 'text-base sm:text-xl font-black text-slate-900 flex items-center gap-2' : 'text-base sm:text-lg font-black text-white flex items-center gap-2'}>
-                  <Sparkles className={isPop ? 'h-5 w-5 text-amber-500' : 'h-5 w-5 text-amber-400'} />
-                  払い戻し倍率達成スタンプ（5倍・10倍・50倍・100倍）
-                </h2>
-                <span className={isPop ? 'rounded-full bg-amber-100 px-3 py-1 text-xs font-black text-amber-800' : 'rounded-full bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-300'}>
-                  獲得済み：{stampHistory.length}個
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div>
+                  <h2 className={isPop ? 'text-base sm:text-xl font-black text-slate-900' : 'text-base sm:text-lg font-black text-white'}>
+                    配当倍率達成スタンプ帳（5倍 / 10倍 / 50倍 / 100倍）
+                  </h2>
+                  <p className={isPop ? 'text-xs sm:text-sm text-slate-600 mt-0.5' : 'text-xs text-slate-400 mt-0.5'}>
+                    収支計算で「払戻収入 ÷ 支出」が5倍・10倍・50倍・100倍以上に達すると、達成日（YYYYMMDD）入りの記念スタンプが押印されます。
+                  </p>
+                </div>
+                <span
+                  className={
+                    isPop
+                      ? 'rounded-full bg-amber-400 px-3.5 py-1 text-xs font-black text-slate-950 shadow-xs'
+                      : 'rounded-full bg-amber-500/20 border border-amber-400/40 px-3 py-1 text-xs font-bold text-amber-300'
+                  }
+                >
+                  獲得スタンプ：{stampHistory.length} 個
                 </span>
               </div>
-              <p className={isPop ? 'text-xs sm:text-sm text-slate-600' : 'text-xs text-slate-300'}>
-                収支計算で「払戻収入 ÷ 賭け金」が <strong>5倍・10倍・50倍・100倍</strong> に到達すると、達成日（YYYYMMDD）・レース名・投資額・払戻額が刻まれたスタンプが押印されます。
-              </p>
+
+              {stampHistory.length === 0 ? (
+                <div
+                  className={
+                    isPop
+                      ? 'rounded-2xl border-2 border-dashed border-amber-300 bg-white/80 py-10 px-4 text-center'
+                      : 'rounded-xl border border-dashed border-slate-800 py-10 px-4 text-center'
+                  }
+                >
+                  <p className={isPop ? 'text-sm font-bold text-slate-600' : 'text-xs text-slate-400'}>
+                    まだ5倍以上の達成スタンプはありません。「収支計算」タブで払戻収入を登録すると自動でスタンプが押印されます。
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {stampHistory.map((st) => (
+                    <SecretAchievementStamp
+                      key={st.id}
+                      tier={st.tier}
+                      dateLabel={st.dateLabel}
+                      raceName={st.raceName}
+                      betAmount={st.betAmount}
+                      payoutAmount={st.payoutAmount}
+                      customImageUrl={st.artworkSnapshot || (isMasterMode ? customStampImages[st.tier] || '' : '')}
+                    />
+                  ))}
+                </div>
+              )}
             </section>
 
-            {/* マスター専用：スタンプデザイン画像取り込み設定 */}
             {isMasterMode && (
               <section
                 className={
                   isPop
-                    ? 'rounded-3xl border-2 border-purple-200 bg-white p-4 sm:p-5 shadow-md space-y-3'
-                    : 'rounded-2xl border border-purple-500/30 bg-slate-900 p-4 sm:p-5 shadow-lg space-y-3'
+                    ? 'rounded-3xl border-2 border-rose-300 bg-white p-4 sm:p-5 shadow-md space-y-4'
+                    : 'rounded-2xl border border-amber-500/40 bg-slate-900 p-4 sm:p-5 shadow-lg space-y-4'
                 }
               >
-                <div className="flex items-center justify-between">
-                  <h3 className={isPop ? 'text-sm sm:text-base font-black text-purple-900 flex items-center gap-1.5' : 'text-sm font-black text-purple-300 flex items-center gap-1.5'}>
-                    <ImageIcon className="h-4 w-4" />
-                    【マスター専用】倍率別スタンプ画像カスタム設定
-                  </h3>
-                  <span className="text-[11px] font-bold text-slate-400">
-                    ※新規達成分から反映（既獲得スタンプはそのまま保持）
+                <div>
+                  <span className="rounded-md bg-rose-700 px-2.5 py-0.5 text-[11px] font-black text-white">
+                    MASTER専用デザインスタジオ
                   </span>
+                  <h3 className={isPop ? 'text-base sm:text-lg font-black text-slate-900 mt-1' : 'text-base font-black text-white mt-1'}>
+                    スタンプ画像カスタム差し替え（5倍 / 10倍 / 50倍 / 100倍）
+                  </h3>
+                  <p className={isPop ? 'text-xs text-slate-600 mt-0.5' : 'text-xs text-slate-400 mt-0.5'}>
+                    ※既獲得スタンプのデザインは保護され、新しく達成するスタンプから新デザインが反映されます。
+                  </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {stampUploadMsg && (
+                  <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-black text-emerald-800">
+                    {stampUploadMsg}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   {[5, 10, 50, 100].map((tier) => (
                     <div
                       key={tier}
                       className={
                         isPop
-                          ? 'rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-2'
-                          : 'rounded-xl border border-slate-800 bg-slate-950 p-3 space-y-2'
+                          ? 'rounded-2xl border border-stone-200 bg-stone-50 p-3.5 space-y-2.5'
+                          : 'rounded-xl border border-slate-800 bg-slate-950 p-3.5 space-y-2.5'
                       }
                     >
-                      <div className="text-xs font-black">{tier}倍スタンプ画像</div>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => handleUploadCustomStampImage(tier, e.target.files?.[0])}
-                        className="w-full text-[11px]"
-                      />
-                      {customStampImages[tier] && (
-                        <button
-                          type="button"
-                          onClick={() => handleResetCustomStampImage(tier)}
-                          className="text-[11px] font-bold text-rose-600 hover:underline"
-                        >
-                          標準デザインに戻す
-                        </button>
-                      )}
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-sm font-black text-rose-700">{tier}倍スタンプ</span>
+                        {customStampImages[tier] && (
+                          <button
+                            type="button"
+                            onClick={() => handleResetCustomStampImage(tier)}
+                            className="text-[11px] font-bold text-slate-500 hover:text-rose-600 underline"
+                          >
+                            標準に戻す
+                          </button>
+                        )}
+                      </div>
+                      <label className="block cursor-pointer">
+                        <span className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-xs font-black text-rose-800 hover:bg-rose-50">
+                          <ImageIcon className="h-4 w-4" />
+                          画像を選択
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleUploadCustomStampImage(tier, f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
                     </div>
                   ))}
                 </div>
-
-                {stampUploadMsg && (
-                  <p className="text-xs font-bold text-emerald-600">{stampUploadMsg}</p>
-                )}
               </section>
-            )}
-
-            {/* 獲得済みスタンプ一覧 */}
-            {stampHistory.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                {stampHistory.map((st) => (
-                  <SecretAchievementStamp
-                    key={st.id}
-                    tier={st.tier}
-                    dateLabel={st.dateLabel}
-                    raceName={st.raceName}
-                    betAmount={st.betAmount}
-                    payoutAmount={st.payoutAmount}
-                    customImageUrl={st.artworkSnapshot || customStampImages[st.tier] || ''}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div
-                className={
-                  isPop
-                    ? 'rounded-3xl border-2 border-dashed border-slate-300 bg-white/80 p-10 text-center'
-                    : 'rounded-2xl border border-dashed border-slate-800 bg-slate-900/50 p-10 text-center'
-                }
-              >
-                <p className={isPop ? 'text-sm font-bold text-slate-500' : 'text-xs text-slate-400'}>
-                  まだ5倍以上の達成スタンプはありません。「収支計算」で5倍・10倍・50倍・100倍の払戻を記録するとここにスタンプが並びます！
-                </p>
-              </div>
             )}
           </div>
         )}
@@ -5419,342 +5433,227 @@ export default function App() {
             TAB 4: レースカレンダー
            ================================================================== */}
         {activeTab === 'calendar' && (
-          <div className="space-y-5">
-            <section
-              className={
-                isPop
-                  ? 'rounded-3xl border-2 border-rose-200 bg-white p-4 sm:p-5 shadow-md'
-                  : 'rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5 shadow-lg'
-              }
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                <div>
-                  <h2 className={isPop ? 'text-base sm:text-xl font-black text-stone-900' : 'text-base sm:text-lg font-black text-white'}>
-                    レースカレンダー（日付・月別絞り込み → 予想画面へ連携）
-                  </h2>
-                  <p className={isPop ? 'text-xs text-stone-600 mt-0.5' : 'text-xs text-slate-400 mt-0.5'}>
-                    レースを選ぶと「結果・バイアス予想」タブへ開催日・競馬場・レース名・頭数が自動セットされます。
-                  </p>
-                </div>
+          <section
+            className={
+              isPop
+                ? 'rounded-3xl border-2 border-rose-200 bg-white p-4 sm:p-5 shadow-md'
+                : 'rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5 shadow-lg'
+            }
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <h2 className={isPop ? 'text-base sm:text-xl font-black text-stone-900' : 'text-base sm:text-lg font-black text-white'}>
+                  中央・地方 重賞＆注目レースカレンダー
+                </h2>
+                <p className={isPop ? 'text-xs sm:text-sm text-stone-600 mt-0.5' : 'text-xs text-slate-400 mt-0.5'}>
+                  レースを選ぶと「結果・バイアス予想」タブに対象レース（日付・競馬場・R・レース名・格）が自動反映されます。
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="date"
+                  value={calendarDate}
+                  onChange={(e) => setCalendarDate(e.target.value)}
+                  className={
+                    isPop
+                      ? 'min-h-[42px] rounded-xl border-2 border-rose-200 bg-rose-50/40 px-3 py-1.5 text-sm font-bold text-stone-900'
+                      : 'min-h-[40px] rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white'
+                  }
+                />
+                <input
+                  type="month"
+                  value={calendarMonthFilter}
+                  onChange={(e) => {
+                    setCalendarMonthFilter(e.target.value);
+                    setCalendarDate('');
+                  }}
+                  className={
+                    isPop
+                      ? 'min-h-[42px] rounded-xl border-2 border-amber-200 bg-amber-50/40 px-3 py-1.5 text-sm font-bold text-stone-900'
+                      : 'min-h-[40px] rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white'
+                  }
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCalendarDate('');
+                    setCalendarMonthFilter('');
+                  }}
+                  className={
+                    isPop
+                      ? 'min-h-[42px] rounded-xl border border-stone-300 bg-stone-100 px-3 py-1.5 text-xs font-black text-stone-700 hover:bg-stone-200'
+                      : 'min-h-[40px] rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-300'
+                  }
+                >
+                  全表示
+                </button>
+              </div>
+            </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="date"
-                    value={calendarDate}
-                    onChange={(e) => setCalendarDate(e.target.value)}
-                    className={
-                      isPop
-                        ? 'min-h-[42px] rounded-xl border-2 border-rose-200 bg-rose-50/40 px-3 py-1.5 text-sm font-bold text-stone-900'
-                        : 'min-h-[40px] rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white'
-                    }
-                  />
-                  <input
-                    type="month"
-                    value={calendarMonthFilter}
-                    onChange={(e) => {
-                      setCalendarMonthFilter(e.target.value);
-                      setCalendarDate('');
-                    }}
-                    className={
-                      isPop
-                        ? 'min-h-[42px] rounded-xl border-2 border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-bold text-stone-900'
-                        : 'min-h-[40px] rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white'
-                    }
-                  />
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {calendarFilteredRaces.map((race) => (
+                <div
+                  key={race.id}
+                  className={
+                    isPop
+                      ? 'rounded-2xl border-2 border-rose-200 bg-gradient-to-br from-white via-rose-50/30 to-amber-50/40 p-4 shadow-sm flex flex-col justify-between gap-3'
+                      : 'rounded-xl border border-slate-800 bg-slate-950/80 p-4 flex flex-col justify-between gap-3'
+                  }
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <span className="font-mono text-xs font-black text-stone-500">
+                        {race.date}（{race.time}）
+                      </span>
+                      <span
+                        className={
+                          isPop
+                            ? 'rounded-full bg-rose-700 px-2.5 py-0.5 text-[11px] font-black text-white'
+                            : 'rounded-full bg-amber-500/20 border border-amber-400/40 px-2.5 py-0.5 text-[11px] font-black text-amber-300'
+                        }
+                      >
+                        {race.org} / {race.grade}
+                      </span>
+                    </div>
+                    <h3 className={isPop ? 'text-base font-black text-stone-900' : 'text-base font-black text-white'}>
+                      {race.name}
+                    </h3>
+                    <p className={isPop ? 'text-xs font-bold text-stone-600 mt-1' : 'text-xs text-slate-400 mt-1'}>
+                      {race.track} {race.raceNo}R ／ {race.surface} ／ {race.fieldSize}頭立て
+                    </p>
+                  </div>
+
                   <button
                     type="button"
-                    onClick={() => {
-                      setCalendarDate('');
-                      setCalendarMonthFilter('');
-                    }}
+                    onClick={() => handleSelectRaceFromCalendar(race)}
                     className={
                       isPop
-                        ? 'min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-black text-slate-700 hover:bg-slate-100'
-                        : 'min-h-[40px] rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-700'
+                        ? 'min-h-[42px] w-full rounded-xl bg-rose-700 px-4 py-2 text-xs sm:text-sm font-black text-white shadow-sm hover:bg-rose-800 active:scale-95 transition'
+                        : 'min-h-[40px] w-full rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400 transition'
                     }
                   >
-                    全件表示
+                    このレースを予想する
                   </button>
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {calendarFilteredRaces.map((race) => (
-                  <div
-                    key={race.id}
-                    className={
-                      isPop
-                        ? 'rounded-2xl border-2 border-rose-100 bg-gradient-to-br from-white to-rose-50/40 p-4 shadow-xs flex flex-col justify-between'
-                        : 'rounded-xl border border-slate-800 bg-slate-950/80 p-4 flex flex-col justify-between'
-                    }
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="font-mono text-xs font-bold text-slate-500">
-                          {race.date}（{race.time}）
-                        </span>
-                        <span
-                          className={
-                            isPop
-                              ? 'rounded-full bg-rose-700 px-2.5 py-0.5 text-[11px] font-black text-white'
-                              : 'rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-black text-amber-300'
-                          }
-                        >
-                          {race.org} {race.grade}
-                        </span>
-                      </div>
-                      <div className={isPop ? 'text-base font-black text-stone-900' : 'text-base font-black text-white'}>
-                        {race.name}
-                      </div>
-                      <div className={isPop ? 'mt-1 text-xs font-bold text-stone-600' : 'mt-1 text-xs text-slate-400'}>
-                        {race.track} {race.raceNo}R / {race.surface} / {race.fieldSize}頭立て
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleSelectRaceFromCalendar(race)}
-                      className={
-                        isPop
-                          ? 'mt-3 min-h-[42px] w-full rounded-xl bg-rose-700 px-3 py-2 text-xs font-black text-white hover:bg-rose-800 transition'
-                          : 'mt-3 min-h-[40px] w-full rounded-xl bg-emerald-500 px-3 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400 transition'
-                      }
-                    >
-                      このレースを予想する
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </section>
-          </div>
+              ))}
+            </div>
+          </section>
         )}
 
         {/* ==================================================================
             TAB 5: 重賞制覇
            ================================================================== */}
         {activeTab === 'trophies' && (
-          <div className="space-y-5">
-            <section
-              className={
-                isPop
-                  ? 'rounded-3xl border-2 border-rose-200 bg-white p-4 sm:p-5 shadow-md'
-                  : 'rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5 shadow-lg'
-              }
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                <div>
-                  <h2 className={isPop ? 'text-base sm:text-xl font-black text-stone-900 flex items-center gap-2' : 'text-base sm:text-lg font-black text-white flex items-center gap-2'}>
-                    <Trophy className={isPop ? 'h-5 w-5 text-amber-500' : 'h-5 w-5 text-amber-400'} />
-                    重賞制覇チェック＆年別収支履歴
-                  </h2>
-                  <p className={isPop ? 'text-xs text-stone-600 mt-0.5' : 'text-xs text-slate-400 mt-0.5'}>
-                    バッジをタップして「未挑戦 → 制覇 → 敗戦」を切り替え、「年別履歴」から過去の収支確認・追加ができます。
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {['JRA', 'NAR'].map((org) => (
-                    <button
-                      key={org}
-                      type="button"
-                      onClick={() => {
-                        setTrophyOrgTab(org);
-                        setTrophyGradeTab(org === 'JRA' ? 'GⅠ' : 'JpnⅠ');
-                      }}
-                      className={`min-h-[40px] rounded-xl px-3.5 py-1.5 text-xs font-black transition ${
-                        trophyOrgTab === org
-                          ? 'bg-rose-700 text-white'
-                          : isPop
-                          ? 'bg-stone-100 text-stone-700 hover:bg-stone-200'
-                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                      }`}
-                    >
-                      {org === 'JRA' ? '中央競馬（JRA）' : '地方交流（NAR）'}
-                    </button>
-                  ))}
-                </div>
+          <section
+            className={
+              isPop
+                ? 'rounded-3xl border-2 border-amber-300 bg-white p-4 sm:p-5 shadow-md space-y-4'
+                : 'rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5 shadow-lg space-y-4'
+            }
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className={isPop ? 'text-base sm:text-xl font-black text-stone-900' : 'text-base sm:text-lg font-black text-white'}>
+                  重賞制覇トロフィー＆年別レース収支履歴
+                </h2>
+                <p className={isPop ? 'text-xs sm:text-sm text-stone-600 mt-0.5' : 'text-xs text-slate-400 mt-0.5'}>
+                  バッジをタップすると「未挑戦 → 制覇(金) → 敗戦(灰)」を切り替えます。レース名を押すと年別収支履歴を開きます。
+                </p>
               </div>
 
-              <div className="flex flex-wrap gap-2 mb-4">
-                {Object.keys(GRADED_RACES_MASTER[trophyOrgTab] || {}).map((gr) => (
+              <div className="flex items-center gap-2">
+                {['JRA', 'NAR'].map((org) => (
                   <button
-                    key={gr}
+                    key={org}
                     type="button"
-                    onClick={() => setTrophyGradeTab(gr)}
-                    className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-black transition ${
-                      trophyGradeTab === gr
-                        ? 'bg-amber-400 text-slate-950'
+                    onClick={() => {
+                      setTrophyOrgTab(org);
+                      setTrophyGradeTab(org === 'JRA' ? 'GⅠ' : 'JpnⅠ');
+                    }}
+                    className={`min-h-[40px] rounded-xl px-4 py-1.5 text-xs font-black transition ${
+                      trophyOrgTab === org
+                        ? 'bg-rose-700 text-white shadow-sm'
                         : isPop
-                        ? 'border border-amber-200 bg-amber-50/50 text-amber-900 hover:bg-amber-100'
-                        : 'border border-slate-800 bg-slate-950 text-slate-300 hover:bg-slate-800'
+                        ? 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                     }`}
                   >
-                    {gr}
+                    {org === 'JRA' ? '中央競馬（JRA）' : '地方競馬（NAR）'}
                   </button>
                 ))}
               </div>
+            </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5">
-                {(GRADED_RACES_MASTER[trophyOrgTab]?.[trophyGradeTab] || []).map((rName) => {
-                  const key = `${trophyOrgTab}-${trophyGradeTab}-${rName}`;
-                  const status = conqueredRaces[key] || 'unplayed';
-                  return (
-                    <div
-                      key={key}
-                      className={
-                        isPop
-                          ? `rounded-2xl border-2 p-3 flex items-center justify-between gap-2 ${
-                              status === 'won'
-                                ? 'border-amber-400 bg-amber-50'
-                                : status === 'lost'
-                                ? 'border-slate-300 bg-slate-100'
-                                : 'border-stone-200 bg-white'
-                            }`
-                          : `rounded-xl border p-3 flex items-center justify-between gap-2 ${
-                              status === 'won'
-                                ? 'border-amber-400/60 bg-amber-950/25'
-                                : status === 'lost'
-                                ? 'border-slate-700 bg-slate-900/60'
-                                : 'border-slate-800 bg-slate-950/70'
-                            }`
-                      }
-                    >
-                      <button
-                        type="button"
-                        onClick={() => cycleTrophyStatus(key)}
-                        className="flex-1 text-left"
-                      >
-                        <div className={isPop ? 'text-xs sm:text-sm font-black text-stone-900' : 'text-xs sm:text-sm font-black text-white'}>
-                          {rName}
-                        </div>
-                        <div className="mt-0.5 text-[11px] font-bold">
-                          {status === 'won' && (
-                            <span className="text-amber-600">★ 制覇済み</span>
-                          )}
-                          {status === 'lost' && (
-                            <span className="text-slate-500">× 敗戦記録</span>
-                          )}
-                          {status === 'unplayed' && (
-                            <span className="text-slate-400">未挑戦（タップで切替）</span>
-                          )}
-                        </div>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setHistoryModalTarget({
-                            org: trophyOrgTab,
-                            grade: trophyGradeTab,
-                            raceName: rName
-                          })
-                        }
-                        className={
-                          isPop
-                            ? 'shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-black text-rose-800 hover:bg-rose-100'
-                            : 'shrink-0 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-slate-700'
-                        }
-                      >
-                        年別履歴
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* 重賞年別収支履歴モーダル */}
-            {historyModalTarget && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-                <div
-                  className={
-                    isPop
-                      ? 'w-full max-w-lg rounded-3xl border-2 border-rose-300 bg-white p-5 text-stone-900 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto'
-                      : 'w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto'
-                  }
+            <div className="flex flex-wrap gap-2">
+              {Object.keys(GRADED_RACES_MASTER[trophyOrgTab] || {}).map((gr) => (
+                <button
+                  key={gr}
+                  type="button"
+                  onClick={() => setTrophyGradeTab(gr)}
+                  className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-black transition ${
+                    trophyGradeTab === gr
+                      ? 'bg-amber-400 text-slate-950 shadow-sm'
+                      : isPop
+                      ? 'border border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
+                      : 'border border-slate-800 bg-slate-950 text-slate-300 hover:bg-slate-800'
+                  }`}
                 >
-                  <div className="flex items-center justify-between border-b border-slate-200/70 pb-3">
-                    <div>
-                      <span className="text-[11px] font-black text-rose-700">
-                        {historyModalTarget.org} {historyModalTarget.grade}
-                      </span>
-                      <h3 className="text-lg font-black">{historyModalTarget.raceName} 年別収支履歴</h3>
-                    </div>
+                  {gr}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {(GRADED_RACES_MASTER[trophyOrgTab]?.[trophyGradeTab] || []).map((rName) => {
+                const key = `${trophyOrgTab}-${trophyGradeTab}-${rName}`;
+                const status = conqueredRaces[key] || 'unplayed';
+                return (
+                  <div
+                    key={key}
+                    className={
+                      isPop
+                        ? `flex items-center justify-between gap-2 rounded-2xl border-2 px-3.5 py-2.5 ${
+                            status === 'won'
+                              ? 'border-amber-400 bg-amber-50/80'
+                              : status === 'lost'
+                              ? 'border-stone-300 bg-stone-100'
+                              : 'border-stone-200 bg-white'
+                          }`
+                        : `flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 ${
+                            status === 'won'
+                              ? 'border-amber-400/60 bg-amber-950/25'
+                              : status === 'lost'
+                              ? 'border-slate-700 bg-slate-900/70'
+                              : 'border-slate-800 bg-slate-950'
+                          }`
+                    }
+                  >
                     <button
                       type="button"
-                      onClick={() => setHistoryModalTarget(null)}
-                      className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-800"
+                      onClick={() => setHistoryModalTarget({ org: trophyOrgTab, grade: trophyGradeTab, raceName: rName })}
+                      className="text-left font-black text-xs sm:text-sm hover:underline truncate"
                     >
-                      <X className="h-5 w-5" />
+                      {rName}
                     </button>
-                  </div>
 
-                  <form onSubmit={handleAddManualRaceHistory} className="grid grid-cols-3 gap-2">
-                    <div>
-                      <label className="block text-[11px] font-bold mb-1">年</label>
-                      <input
-                        type="text"
-                        value={manualHistoryYear}
-                        onChange={(e) => setManualHistoryYear(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-sm font-mono font-bold text-slate-900"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold mb-1">投資（円）</label>
-                      <input
-                        type="number"
-                        value={manualHistoryExpense}
-                        onChange={(e) => setManualHistoryExpense(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-sm font-mono font-bold text-slate-900"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold mb-1">払戻（円）</label>
-                      <input
-                        type="number"
-                        value={manualHistoryIncome}
-                        onChange={(e) => setManualHistoryIncome(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 text-sm font-mono font-bold text-slate-900"
-                      />
-                    </div>
                     <button
-                      type="submit"
-                      className="col-span-3 min-h-[42px] rounded-xl bg-rose-700 px-4 py-2 text-xs font-black text-white hover:bg-rose-800"
+                      type="button"
+                      onClick={() => cycleTrophyStatus(key)}
+                      className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-black transition ${
+                        status === 'won'
+                          ? 'bg-amber-400 text-slate-950 shadow-xs'
+                          : status === 'lost'
+                          ? 'bg-stone-400 text-white'
+                          : 'bg-stone-200 text-stone-600'
+                      }`}
                     >
-                      この重賞の履歴を追加
+                      {status === 'won' ? '★ 制覇' : status === 'lost' ? '敗戦' : '未挑戦'}
                     </button>
-                  </form>
-
-                  <div className="space-y-2">
-                    {selectedRaceYearlyHistory.length > 0 ? (
-                      selectedRaceYearlyHistory.map((yr) => {
-                        const net = yr.income - yr.expense;
-                        return (
-                          <div
-                            key={yr.year}
-                            className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between text-xs"
-                          >
-                            <span className="font-mono font-black text-slate-900">{yr.year}年</span>
-                            <span className="font-mono text-slate-600">
-                              投資 {yr.expense.toLocaleString()}円 / 払戻 {yr.income.toLocaleString()}円
-                            </span>
-                            <span className={`font-mono font-black ${net >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                              {net >= 0 ? '+' : ''}
-                              {net.toLocaleString()}円
-                            </span>
-                          </div>
-                        );
-                      })
-                    ) : (
-                      <p className="text-xs text-slate-500 text-center py-4">
-                        この重賞の収支履歴はまだありません。
-                      </p>
-                    )}
                   </div>
-                </div>
-              </div>
-            )}
-          </div>
+                );
+              })}
+            </div>
+          </section>
         )}
 
         {/* ==================================================================
@@ -5762,292 +5661,6 @@ export default function App() {
            ================================================================== */}
         {activeTab === 'share' && (
           <div className="space-y-6">
-            {/* 配布先モード時の「データ共有の可否」＆「モデル更新設定」＆「改善コメント」 */}
-            {!isMasterMode && (
-              <section
-                className={
-                  isPop
-                    ? 'rounded-3xl border-2 border-sky-200 bg-white p-4 sm:p-5 shadow-md space-y-4'
-                    : 'rounded-2xl border border-sky-500/30 bg-slate-900 p-4 sm:p-5 shadow-lg space-y-4'
-                }
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="rounded-md bg-sky-100 px-2.5 py-0.5 text-[11px] font-black text-sky-900">
-                      配布先設定（{clientIdentity.nickname} / 第{clientIdentity.generation || 1}次）
-                    </span>
-                    <h2 className={isPop ? 'text-base sm:text-lg font-black text-slate-900 mt-1' : 'text-base sm:text-lg font-black text-white mt-1'}>
-                      マスターへの的中率データ共有＆四半期モデル更新設定
-                    </h2>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleClientSharingAllowed(true)}
-                      className={`min-h-[40px] rounded-xl px-3.5 py-1.5 text-xs font-black transition ${
-                        clientDataSharingAllowed
-                          ? 'bg-emerald-500 text-white shadow-sm'
-                          : isPop
-                          ? 'bg-slate-100 text-slate-600'
-                          : 'bg-slate-800 text-slate-400'
-                      }`}
-                    >
-                      共有：可能（ON）
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleClientSharingAllowed(false)}
-                      className={`min-h-[40px] rounded-xl px-3.5 py-1.5 text-xs font-black transition ${
-                        !clientDataSharingAllowed
-                          ? 'bg-rose-600 text-white shadow-sm'
-                          : isPop
-                          ? 'bg-slate-100 text-slate-600'
-                          : 'bg-slate-800 text-slate-400'
-                      }`}
-                    >
-                      共有：不可（OFF）
-                    </button>
-                  </div>
-                </div>
-
-                {autoSyncBannerMsg && (
-                  <div className="rounded-2xl border border-sky-300 bg-sky-50 p-3 text-xs font-bold text-sky-900">
-                    {autoSyncBannerMsg}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
-                  <span className="text-xs font-bold text-slate-600">
-                    3ヶ月ごとのモデル自動更新：
-                  </span>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setAutoModelUpdateEnabled(true)}
-                      className={`min-h-[38px] rounded-xl px-3 py-1.5 text-xs font-black ${
-                        autoModelUpdateEnabled ? 'bg-amber-400 text-slate-950' : 'bg-slate-200 text-slate-600'
-                      }`}
-                    >
-                      更新する
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAutoModelUpdateEnabled(false)}
-                      className={`min-h-[38px] rounded-xl px-3 py-1.5 text-xs font-black ${
-                        !autoModelUpdateEnabled ? 'bg-slate-800 text-white' : 'bg-slate-200 text-slate-600'
-                      }`}
-                    >
-                      更新しない
-                    </button>
-                  </div>
-                </div>
-
-                {pendingModelUpdate && (
-                  <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3.5 flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs font-bold text-amber-950">
-                      保留中の最新モデル：<strong>{pendingModelUpdate.version}</strong>（{pendingModelUpdate.specialtyLabel}）
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActivePredictionModel(pendingModelUpdate);
-                        setPendingModelUpdate(null);
-                      }}
-                      className="min-h-[38px] rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-black text-white hover:bg-amber-600"
-                    >
-                      今回のみ適用する
-                    </button>
-                  </div>
-                )}
-              </section>
-            )}
-
-            {/* 配布先からのアプリ改善ご意見・コメント送信 */}
-            {!isMasterMode && (
-              <section
-                className={
-                  isPop
-                    ? 'rounded-3xl border-2 border-emerald-200 bg-white p-4 sm:p-5 shadow-md space-y-3'
-                    : 'rounded-2xl border border-emerald-500/30 bg-slate-900 p-4 sm:p-5 shadow-lg space-y-3'
-                }
-              >
-                <h3 className={isPop ? 'text-sm sm:text-base font-black text-slate-900 flex items-center gap-2' : 'text-sm font-black text-white flex items-center gap-2'}>
-                  <MessageSquarePlus className="h-4 w-4 text-emerald-500" />
-                  アプリ改善のご意見・コメントを送る
-                </h3>
-                <form onSubmit={handleSendImprovementFeedback} className="space-y-3">
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <select
-                      value={feedbackCategory}
-                      onChange={(e) => setFeedbackCategory(e.target.value)}
-                      className={
-                        isPop
-                          ? 'min-h-[42px] rounded-xl border-2 border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-bold text-slate-900'
-                          : 'min-h-[42px] rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white'
-                      }
-                    >
-                      <option value="機能改善・追加要望">機能改善・追加要望</option>
-                      <option value="UI・操作性">UI・操作性</option>
-                      <option value="予想ロジック・バイアス">予想ロジック・バイアス</option>
-                      <option value="不具合・その他">不具合・その他</option>
-                    </select>
-                    <input
-                      type="text"
-                      value={feedbackText}
-                      onChange={(e) => setFeedbackText(e.target.value)}
-                      placeholder="改善してほしい点や感想を入力してください"
-                      className={
-                        isPop
-                          ? 'min-h-[42px] flex-1 rounded-xl border-2 border-slate-200 bg-slate-50 px-3 py-1.5 text-base text-slate-900'
-                          : 'min-h-[42px] flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-base text-white'
-                      }
-                    />
-                    <button
-                      type="submit"
-                      className="min-h-[42px] flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-white hover:bg-emerald-600"
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                      送信する
-                    </button>
-                  </div>
-                </form>
-                {feedbackSentMsg && (
-                  <p className="text-xs font-bold text-emerald-700">{feedbackSentMsg}</p>
-                )}
-              </section>
-            )}
-
-            {/* マスター専用：3ヶ月ごとの集計・学習＆同意ログ＆改善コメント一覧 */}
-            {isMasterMode && (
-              <section
-                className={
-                  isPop
-                    ? 'rounded-3xl border-2 border-amber-300 bg-white p-4 sm:p-5 shadow-md space-y-4'
-                    : 'rounded-2xl border border-amber-500/40 bg-slate-900 p-4 sm:p-5 shadow-lg space-y-4'
-                }
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className={isPop ? 'text-base sm:text-lg font-black text-stone-900 flex items-center gap-2' : 'text-base sm:text-lg font-black text-white flex items-center gap-2'}>
-                      <GitBranch className="h-5 w-5 text-amber-500" />
-                      【マスター専用】四半期（3ヶ月）集計・最高的中率モデル学習
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      マスターおよび共有許可ノード（1次・再配布先）の四半期的中率を比較し、最も成績の良いモデルを学習します。
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      value={selectedLearningQuarter}
-                      onChange={(e) => setSelectedLearningQuarter(e.target.value)}
-                      className="min-h-[40px] rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-black text-amber-950"
-                    >
-                      <option value="2026-Q4">2026年 第4四半期（10〜12月）</option>
-                      <option value="2026-Q3">2026年 第3四半期（7〜9月）</option>
-                      <option value="2026-Q2">2026年 第2四半期（4〜6月）</option>
-                      <option value="2026-Q1">2026年 第1四半期（1〜3月）</option>
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => handleRunQuarterlyLearning(false)}
-                      className="min-h-[40px] rounded-xl bg-rose-700 px-4 py-1.5 text-xs font-black text-white hover:bg-rose-800"
-                    >
-                      最高的中率モデルを学習・更新
-                    </button>
-                  </div>
-                </div>
-
-                {learningStatusMsg && (
-                  <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-3 text-xs font-bold text-emerald-900">
-                    {learningStatusMsg}
-                  </div>
-                )}
-
-                {pendingMasterLearningCandidate && (
-                  <div className="rounded-2xl border border-amber-400 bg-amber-50 p-3 flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-amber-900">
-                      保留中の候補モデル：{pendingMasterLearningCandidate.version}（{pendingMasterLearningCandidate.sourceNodeName}）
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleRunQuarterlyLearning(true)}
-                      className="rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-black text-white"
-                    >
-                      今回のみ更新する
-                    </button>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  {quarterlyComparisonSummary.allCandidates.map((cand) => {
-                    const isTop = cand.nodeId === quarterlyComparisonSummary.topPerformer.nodeId;
-                    return (
-                      <div
-                        key={cand.nodeId}
-                        className={`rounded-2xl border p-3.5 ${
-                          isTop ? 'border-amber-400 bg-amber-50/70' : 'border-slate-200 bg-slate-50'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-black text-slate-900">{cand.nickname}</span>
-                          {isTop && (
-                            <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">
-                              TOP
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-1 font-mono text-lg font-black text-rose-700">
-                          {cand.hitRate}% <span className="text-xs text-slate-600">（{cand.hits}/{cand.races}R）</span>
-                        </div>
-                        <div className="mt-1 text-[11px] text-slate-600">
-                          {cand.params?.specialtyLabel}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* 同意ログ＆改善コメント一覧 */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-200">
-                  <div>
-                    <h4 className="text-xs font-black text-slate-700 mb-2">
-                      配布先 免責同意ログ（{consentLogsForMaster.length}件）
-                    </h4>
-                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                      {consentLogsForMaster.map((log) => (
-                        <div key={log.id} className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs">
-                          <div className="font-black text-slate-900">
-                            {log.signerName}（第{log.generation}次）
-                          </div>
-                          <div className="text-[11px] text-slate-500">{log.agreedAt}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <h4 className="text-xs font-black text-slate-700 mb-2">
-                      配布先からの改善コメント（{feedbackLogsForMaster.length}件）
-                    </h4>
-                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                      {feedbackLogsForMaster.map((fb) => (
-                        <div key={fb.id} className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs">
-                          <div className="flex justify-between font-black text-slate-900">
-                            <span>{fb.senderName}</span>
-                            <span className="text-[10px] text-emerald-700">{fb.category}</span>
-                          </div>
-                          <p className="text-slate-700 mt-0.5">{fb.message}</p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {/* アプリURL共有・配布コード出力＆受信 */}
             <section
               className={
                 isPop
@@ -6055,167 +5668,560 @@ export default function App() {
                   : 'rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5 shadow-lg space-y-4'
               }
             >
-              <h2 className={isPop ? 'text-base sm:text-lg font-black text-stone-900' : 'text-base sm:text-lg font-black text-white'}>
-                友人への共有・配布コードの送受信
-              </h2>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
-                  <div className="text-sm font-black text-slate-900">
-                    1. アプリURLをコピー（各自独立利用）
-                  </div>
-                  <p className="text-xs text-slate-600">
-                    公開用URLをクリップボードにコピーします。個人の収支・スタンプは含まれません。
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className={isPop ? 'text-base sm:text-xl font-black text-stone-900' : 'text-base sm:text-lg font-black text-white'}>
+                    友人共有・再配布・四半期AIモデル学習
+                  </h2>
+                  <p className={isPop ? 'text-xs sm:text-sm text-stone-600 mt-0.5' : 'text-xs text-slate-400 mt-0.5'}>
+                    個人の賭け金・収支額は共有コードに含まれません（0スタート保護）。
                   </p>
-                  <button
-                    type="button"
-                    onClick={handleCopyAppOnly}
-                    className="min-h-[42px] flex items-center gap-1.5 rounded-xl bg-rose-700 px-4 py-2 text-xs font-black text-white hover:bg-rose-800"
-                  >
-                    {shareCopiedType === 'appOnly' ? (
-                      <>
-                        <Check className="h-4 w-4" />
-                        アプリURLをコピーしました！
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-4 w-4" />
-                        アプリ共有テキストをコピー
-                      </>
-                    )}
-                  </button>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
-                  <div className="text-sm font-black text-slate-900">
-                    2. 現在のレース結果・予想・モデルを配布コード化
-                  </div>
-                  <p className="text-xs text-slate-600">
-                    レース情報・結果・予想・学習モデルのみを抽出した配布コードをコピーします（収支・スタンプは除外）。
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleCopySanitizedDistribution}
-                    className="min-h-[42px] flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 hover:bg-amber-300"
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-black ${
+                      clientDataSharingAllowed
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-stone-200 text-stone-700'
+                    }`}
                   >
-                    {shareCopiedType === 'cleanDist' ? (
-                      <>
-                        <Check className="h-4 w-4" />
-                        配布コードをコピーしました！
-                      </>
-                    ) : (
-                      <>
-                        <Share2 className="h-4 w-4" />
-                        配布コードをコピー
-                      </>
-                    )}
-                  </button>
+                    {clientDataSharingAllowed ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
+                    データ共有：{clientDataSharingAllowed ? '可能' : '不可'}
+                  </span>
                 </div>
               </div>
 
-              <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-4 space-y-2.5">
-                <label className="block text-sm font-black text-slate-900">
-                  3. 受け取った配布コードを貼り付けて読み込む
-                </label>
-                <textarea
-                  rows={3}
-                  value={importShareCode}
-                  onChange={(e) => setImportShareCode(e.target.value)}
-                  placeholder='{"type":"MASTER_DISTRIBUTION",...}'
-                  className="w-full rounded-xl border border-slate-300 bg-white p-2.5 font-mono text-xs text-slate-900"
-                />
-                <div className="flex flex-wrap items-center gap-2">
+              {!isMasterMode && (
+                <div
+                  className={
+                    isPop
+                      ? 'rounded-2xl border-2 border-sky-200 bg-sky-50/70 p-4 space-y-3'
+                      : 'rounded-xl border border-sky-500/30 bg-sky-950/20 p-4 space-y-3'
+                  }
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className={isPop ? 'text-sm font-black text-sky-950' : 'text-sm font-black text-sky-200'}>
+                        的中率データの共有設定（可能 / 不可）
+                      </h3>
+                      <p className={isPop ? 'text-xs text-sky-800 mt-0.5' : 'text-xs text-sky-300/80 mt-0.5'}>
+                        「可能」にすると、この端末の的中率データのみがマスターの四半期学習比較に反映されます（金額は非送信）。
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleClientSharingAllowed(true)}
+                        className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-black transition ${
+                          clientDataSharingAllowed
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'bg-white text-stone-700 border border-stone-300'
+                        }`}
+                      >
+                        共有：可能
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleClientSharingAllowed(false)}
+                        className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-black transition ${
+                          !clientDataSharingAllowed
+                            ? 'bg-stone-800 text-white shadow-sm'
+                            : 'bg-white text-stone-700 border border-stone-300'
+                        }`}
+                      >
+                        共有：不可
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-sky-200/80">
+                    <span className={isPop ? 'text-xs font-black text-sky-900' : 'text-xs font-bold text-sky-200'}>
+                      3ヶ月ごとのモデル自動更新：
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setAutoModelUpdateEnabled(true)}
+                        className={`min-h-[36px] rounded-xl px-3 py-1 text-xs font-black transition ${
+                          autoModelUpdateEnabled
+                            ? 'bg-rose-700 text-white'
+                            : 'bg-white text-stone-700 border border-stone-300'
+                        }`}
+                      >
+                        更新する
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAutoModelUpdateEnabled(false)}
+                        className={`min-h-[36px] rounded-xl px-3 py-1 text-xs font-black transition ${
+                          !autoModelUpdateEnabled
+                            ? 'bg-stone-800 text-white'
+                            : 'bg-white text-stone-700 border border-stone-300'
+                        }`}
+                      >
+                        更新しない
+                      </button>
+                    </div>
+                  </div>
+
+                  {autoSyncBannerMsg && (
+                    <p className="text-xs font-bold text-sky-900 bg-white/80 rounded-xl px-3 py-2 border border-sky-200">
+                      {autoSyncBannerMsg}
+                    </p>
+                  )}
+
+                  {pendingModelUpdate && !autoModelUpdateEnabled && (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-black text-amber-900">
+                        保留中のモデル：{pendingModelUpdate.version}（{pendingModelUpdate.specialtyLabel}）
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActivePredictionModel(pendingModelUpdate);
+                          setPendingModelUpdate(null);
+                        }}
+                        className="min-h-[36px] rounded-lg bg-amber-400 px-3 py-1 text-xs font-black text-slate-950 hover:bg-amber-300"
+                      >
+                        このモデルを今すぐ適用
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div
+                  className={
+                    isPop
+                      ? 'rounded-2xl border-2 border-rose-200 bg-rose-50/40 p-4 space-y-3'
+                      : 'rounded-xl border border-slate-800 bg-slate-950/80 p-4 space-y-3'
+                  }
+                >
+                  <h3 className={isPop ? 'text-sm font-black text-stone-900' : 'text-sm font-black text-white'}>
+                    1. 配布・共有用テキストをコピー
+                  </h3>
+                  <p className={isPop ? 'text-xs text-stone-600' : 'text-xs text-slate-400'}>
+                    アプリURLや、現在のレース条件・予想・学習モデルを含む配布コードをコピーします。
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCopyAppOnly}
+                      className="min-h-[42px] flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-xs font-black text-amber-300 hover:bg-stone-800"
+                    >
+                      {shareCopiedType === 'appOnly' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                      {shareCopiedType === 'appOnly' ? 'アプリ案内をコピー済' : 'アプリ案内URLをコピー'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopySanitizedDistribution}
+                      className="min-h-[42px] flex items-center gap-1.5 rounded-xl bg-rose-700 px-4 py-2 text-xs font-black text-white hover:bg-rose-800"
+                    >
+                      {shareCopiedType === 'cleanDist' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                      {shareCopiedType === 'cleanDist' ? '配布コードをコピー済' : '予想・モデル配布コードをコピー'}
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  className={
+                    isPop
+                      ? 'rounded-2xl border-2 border-amber-200 bg-amber-50/40 p-4 space-y-3'
+                      : 'rounded-xl border border-slate-800 bg-slate-950/80 p-4 space-y-3'
+                  }
+                >
+                  <h3 className={isPop ? 'text-sm font-black text-stone-900' : 'text-sm font-black text-white'}>
+                    2. 友人から受け取った配布コードを読み込む
+                  </h3>
+                  <textarea
+                    rows={3}
+                    value={importShareCode}
+                    onChange={(e) => setImportShareCode(e.target.value)}
+                    placeholder="ここに配布コードを貼り付けてください"
+                    className={
+                      isPop
+                        ? 'w-full rounded-xl border-2 border-amber-200 bg-white p-2.5 font-mono text-xs text-stone-900'
+                        : 'w-full rounded-lg border border-slate-800 bg-slate-900 p-2.5 font-mono text-xs text-white'
+                    }
+                  />
                   <button
                     type="button"
                     onClick={handleImportDistributionCode}
-                    className="min-h-[42px] rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white hover:bg-emerald-700"
+                    className="min-h-[42px] rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 hover:bg-amber-300"
                   >
                     配布コードを読み込む
                   </button>
                   {importStatusMsg && (
-                    <span className="text-xs font-bold text-emerald-800">{importStatusMsg}</span>
+                    <p className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+                      {importStatusMsg}
+                    </p>
                   )}
                 </div>
               </div>
+
+              {isMasterMode && (
+                <div
+                  className={
+                    isPop
+                      ? 'rounded-2xl border-2 border-amber-400 bg-gradient-to-br from-amber-50/80 to-rose-50/50 p-4 space-y-4'
+                      : 'rounded-xl border border-amber-500/40 bg-slate-950/80 p-4 space-y-4'
+                  }
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="rounded bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">
+                        MASTER 四半期学習エンジン
+                      </span>
+                      <h3 className={isPop ? 'text-base font-black text-stone-900 mt-1' : 'text-base font-black text-white mt-1'}>
+                        3ヶ月ごとの的中率比較＆高勝率モデル学習
+                      </h3>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={selectedLearningQuarter}
+                        onChange={(e) => setSelectedLearningQuarter(e.target.value)}
+                        className="min-h-[38px] rounded-xl border border-amber-300 bg-white px-3 py-1 text-xs font-black text-stone-900"
+                      >
+                        <option value="2026-Q4">2026年 第4四半期（10〜12月）</option>
+                        <option value="2026-Q3">2026年 第3四半期（7〜9月）</option>
+                        <option value="2026-Q2">2026年 第2四半期（4〜6月）</option>
+                        <option value="2026-Q1">2026年 第1四半期（1〜3月）</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => handleRunQuarterlyLearning(false)}
+                        className="min-h-[38px] rounded-xl bg-rose-700 px-4 py-1.5 text-xs font-black text-white hover:bg-rose-800"
+                      >
+                        最高的中率モデルを学習・更新
+                      </button>
+                    </div>
+                  </div>
+
+                  {learningStatusMsg && (
+                    <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-black text-emerald-900">
+                      {learningStatusMsg}
+                    </div>
+                  )}
+
+                  {pendingMasterLearningCandidate && (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-black text-amber-900">
+                        保留中の学習モデル：{pendingMasterLearningCandidate.version}（{pendingMasterLearningCandidate.sourceNodeName} / {pendingMasterLearningCandidate.validatedHitRate}%）
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRunQuarterlyLearning(true)}
+                        className="min-h-[36px] rounded-lg bg-amber-400 px-3 py-1 text-xs font-black text-slate-950"
+                      >
+                        今回のみ更新する
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-amber-200 text-stone-600 font-black">
+                        <tr>
+                          <th className="py-2 px-2">ノード</th>
+                          <th className="py-2 px-2">経路</th>
+                          <th className="py-2 px-2">得意傾向</th>
+                          <th className="py-2 px-2 text-right">対象R数</th>
+                          <th className="py-2 px-2 text-right">的中数</th>
+                          <th className="py-2 px-2 text-right">四半期的中率</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-200/70">
+                        {quarterlyComparisonSummary.allCandidates.map((c) => {
+                          const isTop = c.nodeId === quarterlyComparisonSummary.topPerformer.nodeId && c.races > 0;
+                          return (
+                            <tr key={c.nodeId} className={isTop ? 'bg-amber-100/70 font-black' : ''}>
+                              <td className="py-2 px-2">
+                                {c.nickname} <span className="font-mono text-[10px] text-stone-500">({c.nodeId})</span>
+                                {isTop && (
+                                  <span className="ml-1.5 rounded bg-rose-700 px-1.5 py-0.5 text-[10px] text-white">
+                                    最高的中率
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2 px-2 text-stone-600">{c.parentNickname}</td>
+                              <td className="py-2 px-2 text-stone-700">{c.params?.specialtyLabel}</td>
+                              <td className="py-2 px-2 text-right font-mono">{c.races}</td>
+                              <td className="py-2 px-2 text-right font-mono">{c.hits}</td>
+                              <td className="py-2 px-2 text-right font-mono text-rose-700">{c.hitRate}%</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* 改善コメント・ご意見送信フォーム */}
+              <div
+                className={
+                  isPop
+                    ? 'rounded-2xl border-2 border-emerald-200 bg-emerald-50/40 p-4 space-y-3'
+                    : 'rounded-xl border border-slate-800 bg-slate-950/80 p-4 space-y-3'
+                }
+              >
+                <div className="flex items-center gap-2">
+                  <MessageSquarePlus className="h-4 w-4 text-emerald-600" />
+                  <h3 className={isPop ? 'text-sm font-black text-stone-900' : 'text-sm font-black text-white'}>
+                    アプリ改善コメント・ご意見を送る
+                  </h3>
+                </div>
+                <form onSubmit={handleSendImprovementFeedback} className="space-y-2.5">
+                  <div className="flex flex-wrap gap-2">
+                    <select
+                      value={feedbackCategory}
+                      onChange={(e) => setFeedbackCategory(e.target.value)}
+                      className="min-h-[40px] rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-black text-stone-800"
+                    >
+                      <option value="機能改善・追加要望">機能改善・追加要望</option>
+                      <option value="UI・操作性">UI・操作性</option>
+                      <option value="予想・バイアスロジック">予想・バイアスロジック</option>
+                      <option value="不具合・表示崩れ報告">不具合・表示崩れ報告</option>
+                    </select>
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={feedbackText}
+                    onChange={(e) => setFeedbackText(e.target.value)}
+                    placeholder="使いにくい点や追加してほしい機能があればお気軽にお知らせください"
+                    className="w-full rounded-xl border-2 border-stone-200 bg-white p-2.5 text-sm text-stone-900"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      className="min-h-[40px] flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white hover:bg-emerald-700"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      コメントを送信
+                    </button>
+                  </div>
+                </form>
+                {feedbackSentMsg && (
+                  <p className="text-xs font-black text-emerald-800 bg-emerald-100 rounded-xl px-3 py-2">
+                    {feedbackSentMsg}
+                  </p>
+                )}
+
+                {isMasterMode && feedbackLogsForMaster.length > 0 && (
+                  <div className="pt-3 border-t border-emerald-200/80 space-y-2">
+                    <div className="text-xs font-black text-stone-700">
+                      受信済みコメント一覧（{feedbackLogsForMaster.length}件）
+                    </div>
+                    {feedbackLogsForMaster.map((fb) => (
+                      <div key={fb.id} className="rounded-xl bg-white border border-stone-200 p-2.5 text-xs">
+                        <div className="flex items-center justify-between font-bold text-stone-600 mb-1">
+                          <span>
+                            {fb.senderName}（{fb.category}）
+                          </span>
+                          <span className="font-mono text-[10px] text-stone-400">{fb.sentAt}</span>
+                        </div>
+                        <p className="text-stone-800">{fb.message}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {isMasterMode && consentLogsForMaster.length > 0 && (
+                  <div className="pt-3 border-t border-emerald-200/80 space-y-1.5">
+                    <div className="text-xs font-black text-stone-700">
+                      免責同意ログ（{consentLogsForMaster.length}件）
+                    </div>
+                    {consentLogsForMaster.map((cl) => (
+                      <div key={cl.id} className="flex items-center justify-between rounded-lg bg-white px-3 py-1.5 text-[11px] border border-stone-200">
+                        <span className="font-black text-stone-800">
+                          {cl.signerName} <span className="font-mono text-stone-400">({cl.nodeId})</span>
+                        </span>
+                        <span className="font-mono text-stone-500">{cl.agreedAt}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </section>
+
+            <GeminiPromptExporter
+              raceName={`${raceDate} ${raceTrack}${targetRaceNo}R ${raceName} (${raceGrade})`}
+              courseInfo={`出走頭数：${fieldSize}頭 / 想定ペース：${raceFactors.pace}`}
+              biasSummary={`${biasAnalysis.recommendedZone} — ${biasAnalysis.summary}`}
+              candidatesSummary={geminiCandidatesSummary}
+              budgetNote={`1レース予算：${raceBudget.toLocaleString()}円 / 本日残予算：${remainingDailyBudget.toLocaleString()}円`}
+              isPop={isPop}
+            />
           </div>
         )}
-
-        {/* Gemini連携プロンプトエクスポーター（現在の入力・バイアス・印・予算を連動） */}
-        <GeminiPromptExporter
-          raceName={`${raceTrack}${targetRaceNo}R ${raceName}（${raceGrade}）`}
-          courseInfo={`開催日：${raceDate} ／ ${raceOrg === 'JRA' ? '中央競馬' : '地方競馬'} ${raceTrack} ／ ${fieldSize}頭立て ／ 想定ペース：${raceFactors.pace}`}
-          biasSummary={`${biasAnalysis.recommendedZone}（${biasAnalysis.summary}）`}
-          candidatesSummary={geminiCandidatesSummary}
-          budgetNote={`本日の予算：${Number(dailyBudget).toLocaleString()}円 ／ このレースの予算：${Number(raceBudget).toLocaleString()}円`}
-          isPop={isPop}
-        />
       </main>
 
-      {/* 一時所得計算明細書モーダル */}
-      {showTaxStatementModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
+      {/* ====================================================================
+          重賞年別収支履歴モーダル
+         ==================================================================== */}
+      {historyModalTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div
             className={
               isPop
-                ? 'w-full max-w-xl rounded-3xl border-2 border-amber-300 bg-white p-6 text-stone-900 shadow-2xl space-y-4 max-h-[88vh] overflow-y-auto'
-                : 'w-full max-w-xl rounded-2xl border border-slate-700 bg-slate-900 p-6 text-slate-100 shadow-2xl space-y-4 max-h-[88vh] overflow-y-auto'
+                ? 'w-full max-w-lg rounded-3xl border-2 border-rose-200 bg-white p-5 text-stone-900 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto'
+                : 'w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto'
             }
           >
-            <div className="flex items-center justify-between border-b border-slate-200/70 pb-3">
+            <div className="flex items-center justify-between border-b border-stone-200 pb-3">
               <div>
-                <span className="text-xs font-black text-amber-600">確定申告 参考資料</span>
-                <h3 className="text-lg font-black">{selectedYear}年（1月1日〜12月31日）一時所得計算明細書</h3>
+                <span className="rounded bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">
+                  {historyModalTarget.org} / {historyModalTarget.grade}
+                </span>
+                <h3 className="text-lg font-black mt-1">
+                  {historyModalTarget.raceName} 年別収支履歴
+                </h3>
               </div>
               <button
                 type="button"
-                onClick={() => setShowTaxStatementModal(false)}
-                className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-800"
+                onClick={() => setHistoryModalTarget(null)}
+                className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-900"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="space-y-2 text-sm">
-              <div className="flex justify-between rounded-xl bg-slate-50 p-3 border border-slate-200">
-                <span className="font-bold text-slate-700">① 年間払戻収入合計</span>
-                <span className="font-mono font-black text-slate-900">{financeStats.taxTotalPayout.toLocaleString()}円</span>
+            {selectedRaceYearlyHistory.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">
+                この重賞の収支記録はまだありません。下から年別レコードを追加できます。
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {selectedRaceYearlyHistory.map((yr) => {
+                  const diff = yr.income - yr.expense;
+                  return (
+                    <div key={yr.year} className="rounded-2xl border border-stone-200 bg-stone-50 p-3">
+                      <div className="flex items-center justify-between font-black text-sm">
+                        <span>{yr.year}年</span>
+                        <span className={`font-mono ${diff >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                          {diff >= 0 ? '+' : ''}
+                          {diff.toLocaleString()}円
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-600 font-mono mt-1">
+                        投資 {yr.expense.toLocaleString()}円 / 払戻 {yr.income.toLocaleString()}円
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-              <div className="flex justify-between rounded-xl bg-slate-50 p-3 border border-slate-200">
-                <span className="font-bold text-slate-700">② 的中馬券の購入額合計（経費対象）</span>
-                <span className="font-mono font-black text-slate-900">-{financeStats.taxDeductibleCost.toLocaleString()}円</span>
+            )}
+
+            <form onSubmit={handleAddManualRaceHistory} className="border-t border-stone-200 pt-3 space-y-2.5">
+              <div className="text-xs font-black text-stone-700">年別レコードを追加</div>
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="number"
+                  min={2000}
+                  max={2035}
+                  value={manualHistoryYear}
+                  onChange={(e) => setManualHistoryYear(e.target.value)}
+                  className="min-h-[40px] rounded-xl border border-stone-300 px-2.5 text-center font-mono text-sm font-bold"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  step={100}
+                  value={manualHistoryExpense}
+                  onChange={(e) => setManualHistoryExpense(Number(e.target.value))}
+                  placeholder="支出"
+                  className="min-h-[40px] rounded-xl border border-stone-300 px-2.5 text-right font-mono text-sm font-bold"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  step={100}
+                  value={manualHistoryIncome}
+                  onChange={(e) => setManualHistoryIncome(Number(e.target.value))}
+                  placeholder="払戻"
+                  className="min-h-[40px] rounded-xl border border-stone-300 px-2.5 text-right font-mono text-sm font-bold"
+                />
               </div>
-              <div className="flex justify-between rounded-xl bg-slate-50 p-3 border border-slate-200">
-                <span className="font-bold text-slate-700">③ 一時所得の特別控除額（最高50万円）</span>
-                <span className="font-mono font-black text-slate-900">-{financeStats.specialDeduction.toLocaleString()}円</span>
+              <button
+                type="submit"
+                className="min-h-[42px] w-full rounded-xl bg-rose-700 px-4 py-2 text-xs font-black text-white hover:bg-rose-800"
+              >
+                この年の履歴を追加
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================
+          一時所得計算明細書モーダル
+         ==================================================================== */}
+      {showTaxStatementModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div
+            className={
+              isPop
+                ? 'w-full max-w-2xl rounded-3xl border-2 border-amber-300 bg-white p-6 text-stone-900 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto'
+                : 'w-full max-w-2xl rounded-2xl border border-slate-700 bg-slate-900 p-6 text-slate-100 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto'
+            }
+          >
+            <div className="flex items-center justify-between border-b border-stone-200 pb-3">
+              <div>
+                <h3 className="text-lg font-black">
+                  {selectedYear}年分 競馬払戻金 一時所得計算明細書（参考試算）
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  ※税務申告の最終判断は所轄税務署・税理士へご確認ください。
+                </p>
               </div>
-              <div className="flex justify-between rounded-xl bg-amber-50 p-3 border border-amber-300">
-                <span className="font-black text-amber-900">④ 一時所得の金額（①−②−③）</span>
-                <span className="font-mono font-black text-amber-900">{financeStats.ichijiShotoku.toLocaleString()}円</span>
+              <button
+                type="button"
+                onClick={() => setShowTaxStatementModal(false)}
+                className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-900"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2 rounded-2xl border border-stone-200 bg-stone-50 p-4 text-sm">
+              <div className="flex justify-between">
+                <span>① 年間払戻収入合計</span>
+                <span className="font-mono font-black">{financeStats.taxTotalPayout.toLocaleString()}円</span>
               </div>
-              <div className="flex justify-between rounded-xl bg-rose-50 p-3.5 border-2 border-rose-300">
-                <span className="font-black text-rose-900">⑤ 課税対象となる一時所得（④ × 1/2）</span>
-                <span className="font-mono text-lg font-black text-rose-800">{financeStats.taxableIchijiShotoku.toLocaleString()}円</span>
+              <div className="flex justify-between">
+                <span>② 的中馬券の購入額合計（必要経費）</span>
+                <span className="font-mono font-black">-{financeStats.taxDeductibleCost.toLocaleString()}円</span>
+              </div>
+              <div className="flex justify-between">
+                <span>③ 特別控除額（最高50万円）</span>
+                <span className="font-mono font-black">-{financeStats.specialDeduction.toLocaleString()}円</span>
+              </div>
+              <div className="flex justify-between border-t border-stone-300 pt-2 font-black">
+                <span>④ 一時所得の金額（①−②−③）</span>
+                <span className="font-mono text-rose-700">{financeStats.ichijiShotoku.toLocaleString()}円</span>
+              </div>
+              <div className="flex justify-between text-base font-black text-amber-800">
+                <span>⑤ 課税対象となる一時所得（④ × 1/2）</span>
+                <span className="font-mono">{financeStats.taxableIchijiShotoku.toLocaleString()}円</span>
               </div>
             </div>
 
-            <p className="text-[11px] leading-relaxed text-slate-500">
-              ※税務上の最終判定や具体的な申告方法については、国税庁の案内や税理士・税務署へご確認ください。
-            </p>
-
-            <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <button
                 type="button"
                 onClick={handleDownloadTaxCsv}
                 className="min-h-[42px] flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white hover:bg-emerald-700"
               >
                 <Download className="h-4 w-4" />
-                CSVをダウンロード
+                明細CSVをダウンロード
               </button>
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="min-h-[42px] flex items-center gap-1.5 rounded-xl bg-slate-800 px-4 py-2 text-xs font-black text-white hover:bg-slate-700"
+                className="min-h-[42px] flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-xs font-black text-white hover:bg-stone-800"
               >
                 <Printer className="h-4 w-4" />
                 印刷 / PDF保存
@@ -6224,6 +6230,22 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* フッター免責表示 */}
+      <footer
+        className={
+          isPop
+            ? 'mx-auto mt-10 max-w-6xl border-t-2 border-rose-200 px-4 pt-5 pb-6 text-center text-xs text-stone-600 space-y-1.5'
+            : 'mx-auto mt-10 max-w-6xl border-t border-slate-800/80 px-4 pt-5 pb-6 text-center text-xs text-slate-500 space-y-1'
+        }
+      >
+        <p className={isPop ? 'font-black text-rose-900' : 'font-bold text-slate-300'}>
+          このアプリは競馬の予想アプリです。掛け金、マイナス額等に作成者・アプリは責任は持てません、自己責任でお願いします。
+        </p>
+        <p className={isPop ? 'font-bold text-rose-800' : 'font-semibold text-amber-300'}>
+          ※20歳未満の方の勝馬投票券（馬券）の購入・譲り受けは法律で禁止されています。
+        </p>
+      </footer>
     </div>
   );
 }
